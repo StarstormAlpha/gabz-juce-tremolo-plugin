@@ -69,7 +69,7 @@ juce_add_plugin(
   VERSION
     0.0.0
   COMPANY_NAME
-    "Scalding Coffee Cup"
+    "ScaldingCoffeeCup"
   PLUGIN_MANUFACTURER_CODE
     Sccc
   PLUGIN_CODE
