@@ -3,8 +3,18 @@
 namespace tremolo {
 class Tremolo {
 public:
+
+  enum class LfoWaveform : size_t
+  {
+    sine = 0,
+    triangle = 1,
+  };
+
   Tremolo() {
-    lfo.setFrequency(5.0f, true);
+    for (auto& lfo : lfos)
+    {
+      lfo.setFrequency(5.0f, true);
+    }
   }
 
   void prepare(double sampleRate, int expectedMaxFramesPerBlock) {
@@ -13,15 +23,36 @@ public:
       .maximumBlockSize = static_cast<juce::uint32>(expectedMaxFramesPerBlock),
       .numChannels = 1u,
     };
-    lfo.prepare(processSpec);
+
+    for (auto& lfo : lfos)
+    {
+      lfo.prepare(processSpec);
+    }
+  }
+
+  void setLfoWaveform(LfoWaveform waveform)
+  {
+    jassert(waveform == LfoWaveform::sine || waveform == LfoWaveform::triangle);
+    lfoToSet = waveform;
+  }
+
+  void setModulationRate(float rateHz) noexcept {
+    for (auto& lfo : lfos)
+    {
+      lfo.setFrequency(rateHz, true);
+    }
   }
 
   void process(juce::AudioBuffer<float>& buffer) noexcept {
+    updateLfoWaveform();
+
     // for each frame
     for (const auto frameIndex : std::views::iota(0, buffer.getNumSamples())) {
-      const auto lfoValue = lfo.processSample(0.0f);
 
-      // TODO: calculate the modulation value
+      // calculate the modulation value
+      const auto lfoValue = getNextLfoValue();
+      constexpr auto modulationDepth = 0.3f;
+      const auto modulationValue = (lfoValue * modulationDepth) + 1.f - modulationDepth;
 
       // for each channel sample in the frame
       for (const auto channelIndex :
@@ -30,7 +61,7 @@ public:
         const auto inputSample = buffer.getSample(channelIndex, frameIndex);
 
         // TODO: modulate the sample
-        const auto outputSample = 0.1f * lfoValue;
+        const auto outputSample = inputSample * modulationValue;
 
         // set the output sample
         buffer.setSample(channelIndex, frameIndex, outputSample);
@@ -39,11 +70,38 @@ public:
   }
 
   void reset() noexcept {
-    lfo.reset();
+    for (auto& lfo : lfos) {
+      lfo.reset();
+    }
   }
 
 private:
   // You should put class members and private functions here
-  juce::dsp::Oscillator<float> lfo {[](auto phase) { return std::sin(phase); }};
+
+  static float triangle(float phase)
+  {
+    return std::abs(2 * phase / juce::MathConstants<float>::pi) - 1.f;
+  };
+
+  std::array<juce::dsp::Oscillator<float>, 2u> lfos{
+    juce::dsp::Oscillator<float>{[](auto phase) { return std::cos(phase); }},
+    juce::dsp::Oscillator<float>{triangle}
+  };
+
+  LfoWaveform currentLfo = LfoWaveform::sine;
+  LfoWaveform lfoToSet = currentLfo;
+
+  void updateLfoWaveform()
+  {
+    if (lfoToSet != currentLfo)
+    {
+      currentLfo = lfoToSet;
+    }
+  }
+
+  float getNextLfoValue()
+  {
+    return lfos[juce::toUnderlyingType(currentLfo)].processSample(0.f);
+  };
 };
 }  // namespace tremolo
